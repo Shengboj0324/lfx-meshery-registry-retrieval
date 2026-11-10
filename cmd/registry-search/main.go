@@ -1,0 +1,149 @@
+// Command registry-search indexes the corpus and answers searches and context
+// requests, from the command line or over HTTP.
+//
+//	registry-search search  -q "autoscale pods on CPU" [-method hybrid] [-model kubernetes] [-k 10]
+//	registry-search context -q "expose a deployment" -budget 800
+//	registry-search serve   -addr :8080     # GET /search?q=&method=&model=&type=&apiVersion=&k=, POST /context
+//
+// Dense and hybrid search use an Ollama embedding model through the vector
+// cache in eval/embeddings (-embedder all-minilm); -embedder none gives BM25 only.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+
+	"github.com/Shengboj0324/lfx-meshery-registry-retrieval/internal/embed"
+	"github.com/Shengboj0324/lfx-meshery-registry-retrieval/internal/index"
+	"github.com/Shengboj0324/lfx-meshery-registry-retrieval/internal/packer"
+	"github.com/Shengboj0324/lfx-meshery-registry-retrieval/internal/registry"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: registry-search search|context|serve [flags]")
+		os.Exit(2)
+	}
+	cmd := os.Args[1]
+	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+	root := fs.String("corpus-root", ".upstream/meshery", "meshery checkout with models/")
+	corpus := fs.String("corpus", "corpus.txt", "model@version list")
+	embedder := fs.String("embedder", "all-minilm", "Ollama model (cached in eval/embeddings), or none")
+	ollama := fs.String("ollama", "http://localhost:11434", "Ollama URL")
+	q := fs.String("q", "", "query or intent")
+	method := fs.String("method", "hybrid", "substring | bm25 | dense | hybrid")
+	k := fs.Int("k", 10, "results")
+	budget := fs.Int("budget", 800, "context budget in estimated tokens")
+	addr := fs.String("addr", ":8080", "listen address for serve")
+	var f index.Filter
+	fs.StringVar(&f.Type, "type", "", "component | relationship")
+	fs.StringVar(&f.Model, "model", "", "model name")
+	fs.StringVar(&f.ModelVersion, "model-version", "", "model version")
+	fs.StringVar(&f.APIVersion, "api-version", "", "component apiVersion")
+	fs.BoolVar(&f.IncludeLists, "include-lists", false, "include *List kinds")
+	fs.Parse(os.Args[2:])
+
+	ctx := context.Background()
+	list, err := registry.ReadCorpusList(*corpus)
+	check(err)
+	recs, err := registry.LoadCorpus(*root, list)
+	check(err)
+	ix := index.New(newEmbedder(ctx, *embedder, *ollama))
+	_, err = ix.Upsert(ctx, recs...)
+	check(err)
+
+	switch cmd {
+	case "search":
+		hits, err := ix.Search(ctx, *q, index.Method(*method), f, *k)
+		check(err)
+		for _, h := range hits {
+			e, _ := json.Marshal(h.Explanation)
+			fmt.Printf("%2d  %.4f  %s\n    %s\n", h.Rank, h.Score, h.Key, e)
+		}
+	case "context":
+		c, err := packer.Pack(ctx, ix, recs, *q, *budget, f)
+		check(err)
+		printJSON(os.Stdout, c)
+	case "serve":
+		http.HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {
+			v := r.URL.Query()
+			filter := index.Filter{Type: v.Get("type"), Model: v.Get("model"), ModelVersion: v.Get("modelVersion"),
+				APIVersion: v.Get("apiVersion"), IncludeLists: v.Get("includeLists") == "true"}
+			m := index.Method(v.Get("method"))
+			if m == "" {
+				m = index.Hybrid
+			}
+			limit, _ := strconv.Atoi(v.Get("k"))
+			hits, err := ix.Search(r.Context(), v.Get("q"), m, filter, limit)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			printJSON(w, map[string]any{"total_count": len(hits), "results": hits})
+		})
+		http.HandleFunc("POST /context", func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Intent  string       `json:"intent"`
+				Budget  int          `json:"budget"`
+				Filters index.Filter `json:"filters"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Intent == "" || req.Budget <= 0 {
+				http.Error(w, "want {intent, budget > 0, filters}", http.StatusBadRequest)
+				return
+			}
+			c, err := packer.Pack(r.Context(), ix, recs, req.Intent, req.Budget, req.Filters)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			printJSON(w, c)
+		})
+		log.Printf("%d records indexed; listening on %s", ix.Len(), *addr)
+		check(http.ListenAndServe(*addr, nil))
+	default:
+		log.Fatalf("unknown command %q", cmd)
+	}
+}
+
+// newEmbedder returns the cached Ollama embedder, falling back to the cache
+// alone when Ollama is not reachable (queries outside the cache then fail).
+func newEmbedder(ctx context.Context, model, url string) index.Embedder {
+	if model == "none" {
+		return nil
+	}
+	path := filepath.Join("eval", "embeddings", model+".json.gz")
+	if digest, err := embed.OllamaDigest(ctx, url, model); err == nil {
+		o := &embed.Ollama{URL: url, Model: model, Digest: digest}
+		if model == "nomic-embed-text" {
+			o.DocPrefix, o.QueryPrefix = "search_document: ", "search_query: "
+		}
+		c, err := embed.NewCached(o, o.ID(), path)
+		check(err)
+		return c
+	}
+	raw, err := os.ReadFile(filepath.Join("eval", "embeddings", model+".id"))
+	check(err)
+	c, err := embed.NewCached(nil, string(raw[:len(raw)-1]), path)
+	check(err)
+	log.Printf("Ollama not reachable: using cached %s vectors only", model)
+	return c
+}
+
+func printJSON(w interface{ Write([]byte) (int, error) }, v any) {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	check(enc.Encode(v))
+}
+
+func check(err error) {
+	if err != nil {
+		log.Fatal(err)
+	}
+}

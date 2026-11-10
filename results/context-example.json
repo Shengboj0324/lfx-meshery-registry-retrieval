@@ -1,0 +1,63 @@
+{
+  "intent": "autoscale a deployment on CPU usage",
+  "method": "hybrid",
+  "budget": 400,
+  "tokensUsed": 395,
+  "truncated": true,
+  "records": [
+    {
+      "key": "component:kubernetes@v1.37.1/HorizontalPodAutoscaler@autoscaling/v1",
+      "form": "full",
+      "score": 0.03278688524590164,
+      "text": "HorizontalPodAutoscaler autoscaling/v1 (Horizontal Pod Autoscaler). Model kubernetes v1.37.1. Category Orchestration \u0026 Management / Scheduling \u0026 Orchestration.\nconfiguration of a horizontal pod autoscaler.\nFields: maxReplicas: maxReplicas is the upper limit for the number of pods that can be set by the autoscaler; cannot be smaller than MinReplicas.; minReplicas: minReplicas is the lower limit for the number of replicas to which the autoscaler can scale down.; scaleTargetRef: scaleTargetRef is the reference to scaled resource; horizontal pod autoscaler will learn the current resource consumption and will set the desired number of pods by using its Scale subresource. [apiVersion, kind, name]; targetCPUUtilizationPercentage: targetCPUUtilizationPercentage is the target average CPU utilization (represented as a percentage of requested CPU) over all the pods; if not specified the default autoscaling policy will be used.\n"
+    },
+    {
+      "key": "component:kubernetes@v1.37.1/Deployment@apps/v1",
+      "form": "compact",
+      "score": 0.031009615384615385,
+      "text": "Deployment apps/v1 (kubernetes@v1.37.1): Deployment enables declarative updates for Pods and ReplicaSets."
+    },
+    {
+      "key": "component:kubernetes@v1.37.1/LimitRange@v1",
+      "form": "compact",
+      "score": 0.025677830940988834,
+      "text": "LimitRange v1 (kubernetes@v1.37.1): LimitRange sets resource usage limits for each kind of resource in a Namespace."
+    },
+    {
+      "key": "component:kubernetes@v1.37.1/Pod@v1",
+      "form": "compact",
+      "score": 0.024891774891774892,
+      "text": "Pod v1 (kubernetes@v1.37.1): Pod is a collection of containers that can run on a host."
+    }
+  ],
+  "relationships": [
+    {
+      "key": "relationship:kubernetes@v1.37.1/edge.non-binding.reference/f1aedf7c4112",
+      "form": "full",
+      "score": 0,
+      "text": "edge/non-binding/reference relationship in kubernetes v1.37.1: allows Deployment → HorizontalPodAutoscaler (patches displayName → configuration.spec.scaleTargetRef.name)."
+    }
+  ],
+  "dropped": [
+    "component:kubernetes@v1.37.1/Workload@scheduling.k8s.io/v1alpha3",
+    "relationship:kubernetes@v1.37.1/edge.non-binding.firewall/c65bb2bdd10e",
+    "relationship:kubernetes@v1.37.1/edge.non-binding.reference/175d90007546",
+    "relationship:kubernetes@v1.37.1/edge.non-binding.reference/37546e95051e",
+    "relationship:kubernetes@v1.37.1/edge.non-binding.reference/ef1440293234",
+    "component:kubernetes@v1.37.1/Node@v1",
+    "component:kube-prometheus-stack@92.10.1/Prometheus@monitoring.coreos.com/v1",
+    "component:kube-prometheus-stack@92.10.1/PrometheusAgent@monitoring.coreos.com/v1alpha1",
+    "component:kube-prometheus-stack@92.10.1/ThanosRuler@monitoring.coreos.com/v1",
+    "relationship:kubernetes@v1.37.1/hierarchical.parent.alias/573d788a5120",
+    "relationship:kubernetes@v1.37.1/edge.non-binding.reference/9699deab1cb1",
+    "relationship:kyverno@v1.19.1/edge.non-binding.reference/1623aff39e11",
+    "relationship:kubernetes@v1.37.1/edge.non-binding.reference/0bef48422aa4",
+    "relationship:kubernetes@v1.37.1/edge.non-binding.reference/a092bbc3aa6b",
+    "relationship:kyverno@v1.19.1/edge.non-binding.reference/bb6b42eea99d",
+    "relationship:kyverno@v1.19.1/edge.non-binding.reference/bbf4c682ef30",
+    "relationship:kubernetes@v1.37.1/edge.non-binding.reference/f41eaf036fa7"
+  ],
+  "filters": {},
+  "validity": "not-validated",
+  "validateWith": "POST /api/registry/relationships/evaluate"
+}

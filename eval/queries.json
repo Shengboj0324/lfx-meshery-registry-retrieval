@@ -1,0 +1,756 @@
+{
+ "description": "Graded queries over corpus.txt. Grades: 3 the intended record, 2 a valid alternative (often in another model), 1 useful context, unlisted 0. Patterns: component model/Kind; relationship model:From->To/subType. Written before any method was run; no ranking parameter is tuned on them.",
+ "queries": [
+  {
+   "id": "q01",
+   "class": "exact",
+   "text": "HorizontalPodAutoscaler",
+   "relevant": [
+    {
+     "component": "kubernetes/HorizontalPodAutoscaler",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q02",
+   "class": "exact",
+   "text": "ConfigMap",
+   "relevant": [
+    {
+     "component": "kubernetes/ConfigMap",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q03",
+   "class": "exact",
+   "text": "ServiceMonitor",
+   "relevant": [
+    {
+     "component": "kube-prometheus-stack/ServiceMonitor",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q04",
+   "class": "exact",
+   "text": "VirtualService",
+   "relevant": [
+    {
+     "component": "istio-base/VirtualService",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q05",
+   "class": "exact",
+   "text": "ClusterIssuer",
+   "relevant": [
+    {
+     "component": "cert-manager/ClusterIssuer",
+     "grade": 3
+    },
+    {
+     "component": "cert-manager/Issuer",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q06",
+   "class": "exact",
+   "text": "ScaledObject",
+   "relevant": [
+    {
+     "component": "keda/ScaledObject",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q07",
+   "class": "exact",
+   "text": "NetworkPolicy",
+   "relevant": [
+    {
+     "component": "kubernetes/NetworkPolicy",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q08",
+   "class": "exact",
+   "text": "PersistentVolumeClaim",
+   "relevant": [
+    {
+     "component": "kubernetes/PersistentVolumeClaim",
+     "grade": 3
+    },
+    {
+     "component": "kubernetes/PersistentVolume",
+     "grade": 1
+    },
+    {
+     "component": "kubernetes/StorageClass",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q09",
+   "class": "paraphrase",
+   "text": "autoscale pods on CPU usage",
+   "relevant": [
+    {
+     "component": "kubernetes/HorizontalPodAutoscaler",
+     "grade": 3
+    },
+    {
+     "component": "keda/ScaledObject",
+     "grade": 2
+    }
+   ]
+  },
+  {
+   "id": "q10",
+   "class": "paraphrase",
+   "text": "run a batch job on a schedule",
+   "relevant": [
+    {
+     "component": "kubernetes/CronJob",
+     "grade": 3
+    },
+    {
+     "component": "kubernetes/Job",
+     "grade": 1
+    },
+    {
+     "component": "keda/ScaledJob",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q11",
+   "class": "paraphrase",
+   "text": "store a database password",
+   "relevant": [
+    {
+     "component": "kubernetes/Secret",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q12",
+   "class": "paraphrase",
+   "text": "store application configuration as key value pairs",
+   "relevant": [
+    {
+     "component": "kubernetes/ConfigMap",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q13",
+   "class": "paraphrase",
+   "text": "expose an application to traffic from outside the cluster",
+   "relevant": [
+    {
+     "component": "kubernetes/Ingress",
+     "grade": 3
+    },
+    {
+     "component": "istio-base/Gateway",
+     "grade": 2
+    },
+    {
+     "component": "kubernetes/Service",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q14",
+   "class": "paraphrase",
+   "text": "scrape metrics from pods",
+   "relevant": [
+    {
+     "component": "kube-prometheus-stack/PodMonitor",
+     "grade": 3
+    },
+    {
+     "component": "kube-prometheus-stack/ServiceMonitor",
+     "grade": 2
+    },
+    {
+     "component": "kube-prometheus-stack/ScrapeConfig",
+     "grade": 2
+    }
+   ]
+  },
+  {
+   "id": "q15",
+   "class": "paraphrase",
+   "text": "define alerting rules",
+   "relevant": [
+    {
+     "component": "kube-prometheus-stack/PrometheusRule",
+     "grade": 3
+    },
+    {
+     "component": "kube-prometheus-stack/AlertmanagerConfig",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q16",
+   "class": "paraphrase",
+   "text": "issue TLS certificates automatically",
+   "relevant": [
+    {
+     "component": "cert-manager/Certificate",
+     "grade": 3
+    },
+    {
+     "component": "cert-manager/Issuer",
+     "grade": 1
+    },
+    {
+     "component": "cert-manager/ClusterIssuer",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q17",
+   "class": "paraphrase",
+   "text": "limit how many pods can be unavailable during voluntary disruptions",
+   "relevant": [
+    {
+     "component": "kubernetes/PodDisruptionBudget",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q18",
+   "class": "paraphrase",
+   "text": "restrict network traffic between pods",
+   "relevant": [
+    {
+     "component": "kubernetes/NetworkPolicy",
+     "grade": 3
+    },
+    {
+     "component": "istio-base/AuthorizationPolicy",
+     "grade": 2
+    },
+    {
+     "component": "linkerd/AuthorizationPolicy",
+     "grade": 2
+    }
+   ]
+  },
+  {
+   "id": "q19",
+   "class": "paraphrase",
+   "text": "run one pod on every node",
+   "relevant": [
+    {
+     "component": "kubernetes/DaemonSet",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q20",
+   "class": "paraphrase",
+   "text": "stateful workload with stable network identity and persistent storage",
+   "relevant": [
+    {
+     "component": "kubernetes/StatefulSet",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q21",
+   "class": "paraphrase",
+   "text": "grant permissions to a service account in a namespace",
+   "relevant": [
+    {
+     "component": "kubernetes/RoleBinding",
+     "grade": 3
+    },
+    {
+     "component": "kubernetes/Role",
+     "grade": 2
+    },
+    {
+     "component": "kubernetes/ServiceAccount",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q22",
+   "class": "paraphrase",
+   "text": "require mutual TLS between workloads",
+   "relevant": [
+    {
+     "component": "istio-base/PeerAuthentication",
+     "grade": 3
+    },
+    {
+     "component": "linkerd/MeshTLSAuthentication",
+     "grade": 2
+    }
+   ]
+  },
+  {
+   "id": "q23",
+   "class": "paraphrase",
+   "text": "route HTTP requests by path to different backends",
+   "relevant": [
+    {
+     "component": "linkerd/HTTPRoute",
+     "grade": 3
+    },
+    {
+     "component": "istio-base/VirtualService",
+     "grade": 3
+    },
+    {
+     "component": "kubernetes/Ingress",
+     "grade": 2
+    }
+   ]
+  },
+  {
+   "id": "q24",
+   "class": "paraphrase",
+   "text": "rate limit incoming HTTP requests",
+   "relevant": [
+    {
+     "component": "linkerd/HTTPLocalRateLimitPolicy",
+     "grade": 3
+    },
+    {
+     "component": "istio-base/EnvoyFilter",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q25",
+   "class": "paraphrase",
+   "text": "block containers that run as root",
+   "relevant": [
+    {
+     "component": "kyverno/ClusterPolicy",
+     "grade": 3
+    },
+    {
+     "component": "kyverno/Policy",
+     "grade": 2
+    },
+    {
+     "component": "kubernetes/ValidatingAdmissionPolicy",
+     "grade": 2
+    }
+   ]
+  },
+  {
+   "id": "q26",
+   "class": "paraphrase",
+   "text": "delete old resources on a schedule",
+   "relevant": [
+    {
+     "component": "kyverno/ClusterCleanupPolicy",
+     "grade": 3
+    },
+    {
+     "component": "kyverno/CleanupPolicy",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q27",
+   "class": "paraphrase",
+   "text": "scale a deployment based on queue length",
+   "relevant": [
+    {
+     "component": "keda/ScaledObject",
+     "grade": 3
+    },
+    {
+     "component": "keda/TriggerAuthentication",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q28",
+   "class": "paraphrase",
+   "text": "credentials for an event-driven autoscaler trigger",
+   "relevant": [
+    {
+     "component": "keda/TriggerAuthentication",
+     "grade": 3
+    },
+    {
+     "component": "keda/ClusterTriggerAuthentication",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q29",
+   "class": "paraphrase",
+   "text": "storage provisioner settings for dynamically created volumes",
+   "relevant": [
+    {
+     "component": "kubernetes/StorageClass",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q30",
+   "class": "paraphrase",
+   "text": "default CPU and memory requests for containers in a namespace",
+   "relevant": [
+    {
+     "component": "kubernetes/LimitRange",
+     "grade": 3
+    },
+    {
+     "component": "kubernetes/ResourceQuota",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q31",
+   "class": "paraphrase",
+   "text": "cap the total resource consumption of a namespace",
+   "relevant": [
+    {
+     "component": "kubernetes/ResourceQuota",
+     "grade": 3
+    },
+    {
+     "component": "kubernetes/LimitRange",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q32",
+   "class": "ambiguous",
+   "text": "AuthorizationPolicy",
+   "relevant": [
+    {
+     "component": "istio-base/AuthorizationPolicy",
+     "grade": 3
+    },
+    {
+     "component": "linkerd/AuthorizationPolicy",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q33",
+   "class": "ambiguous",
+   "text": "Gateway",
+   "relevant": [
+    {
+     "component": "istio-base/Gateway",
+     "grade": 3
+    },
+    {
+     "component": "kubernetes/Ingress",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q34",
+   "class": "ambiguous",
+   "text": "Prometheus",
+   "relevant": [
+    {
+     "component": "kube-prometheus-stack/Prometheus",
+     "grade": 3
+    },
+    {
+     "component": "kube-prometheus-stack/PrometheusAgent",
+     "grade": 2
+    }
+   ]
+  },
+  {
+   "id": "q35",
+   "class": "ambiguous",
+   "text": "Policy",
+   "relevant": [
+    {
+     "component": "kyverno/Policy",
+     "grade": 3
+    },
+    {
+     "component": "kyverno/ClusterPolicy",
+     "grade": 2
+    }
+   ]
+  },
+  {
+   "id": "q36",
+   "class": "ambiguous",
+   "text": "certificate",
+   "relevant": [
+    {
+     "component": "cert-manager/Certificate",
+     "grade": 3
+    },
+    {
+     "component": "kubernetes/CertificateSigningRequest",
+     "grade": 2
+    },
+    {
+     "component": "cert-manager/CertificateRequest",
+     "grade": 1
+    },
+    {
+     "component": "kubernetes/PodCertificateRequest",
+     "grade": 1
+    },
+    {
+     "component": "kubernetes/ClusterTrustBundle",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q37",
+   "class": "version",
+   "text": "Ingress networking.k8s.io/v1",
+   "relevant": [
+    {
+     "component": "kubernetes/Ingress",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q38",
+   "class": "version",
+   "text": "batch/v1 CronJob",
+   "relevant": [
+    {
+     "component": "kubernetes/CronJob",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q39",
+   "class": "version",
+   "text": "kyverno.io/v2 cleanup policy",
+   "relevant": [
+    {
+     "component": "kyverno/CleanupPolicy",
+     "grade": 3
+    },
+    {
+     "component": "kyverno/ClusterCleanupPolicy",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q40",
+   "class": "version",
+   "text": "autoscaling/v2 HorizontalPodAutoscaler",
+   "relevant": [
+    {
+     "component": "kubernetes/HorizontalPodAutoscaler",
+     "grade": 1
+    }
+   ],
+   "note": "The registry has HorizontalPodAutoscaler only as autoscaling/v1, so the requested record does not exist; v1 is graded as useful context."
+  },
+  {
+   "id": "q41",
+   "class": "relationship",
+   "text": "how does a Service connect to a Deployment",
+   "relevant": [
+    {
+     "relationship": "kubernetes:Service->Deployment/network",
+     "grade": 3
+    },
+    {
+     "component": "kubernetes/Service",
+     "grade": 1
+    },
+    {
+     "component": "kubernetes/Deployment",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q42",
+   "class": "relationship",
+   "text": "which resources reference a ConfigMap",
+   "relevant": [
+    {
+     "relationship": "kubernetes:ConfigMap->Deployment/reference",
+     "grade": 3
+    },
+    {
+     "relationship": "kubernetes:ConfigMap->Pod/reference",
+     "grade": 3
+    }
+   ]
+  },
+  {
+   "id": "q43",
+   "class": "relationship",
+   "text": "Prometheus selects ServiceMonitors",
+   "relevant": [
+    {
+     "relationship": "kube-prometheus-stack:Prometheus->ServiceMonitor/reference",
+     "grade": 3
+    },
+    {
+     "component": "kube-prometheus-stack/ServiceMonitor",
+     "grade": 1
+    },
+    {
+     "component": "kube-prometheus-stack/Prometheus",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q44",
+   "class": "relationship",
+   "text": "bind a Role to a ServiceAccount",
+   "relevant": [
+    {
+     "relationship": "kubernetes:Role->ServiceAccount/permission",
+     "grade": 3
+    },
+    {
+     "component": "kubernetes/RoleBinding",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q45",
+   "class": "relationship",
+   "text": "network policy applied to pods",
+   "relevant": [
+    {
+     "relationship": "kubernetes:NetworkPolicy->Pod/firewall",
+     "grade": 3
+    },
+    {
+     "component": "kubernetes/NetworkPolicy",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q46",
+   "class": "relationship",
+   "text": "ingress routing traffic to a service",
+   "relevant": [
+    {
+     "relationship": "kubernetes:Ingress->Service/network",
+     "grade": 3
+    },
+    {
+     "component": "kubernetes/Ingress",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q47",
+   "class": "relationship",
+   "text": "Istio gateway routes to a virtual service",
+   "relevant": [
+    {
+     "relationship": "istio-base:Gateway->VirtualService/network",
+     "grade": 3
+    },
+    {
+     "component": "istio-base/Gateway",
+     "grade": 1
+    },
+    {
+     "component": "istio-base/VirtualService",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q48",
+   "class": "relationship",
+   "text": "storage class mounts persistent volumes",
+   "relevant": [
+    {
+     "relationship": "kubernetes:StorageClass->PersistentVolume/mount",
+     "grade": 3
+    },
+    {
+     "component": "kubernetes/StorageClass",
+     "grade": 1
+    }
+   ]
+  },
+  {
+   "id": "q49",
+   "class": "no-answer",
+   "text": "AWS Lambda function",
+   "relevant": []
+  },
+  {
+   "id": "q50",
+   "class": "no-answer",
+   "text": "Terraform state backend",
+   "relevant": []
+  },
+  {
+   "id": "q51",
+   "class": "no-answer",
+   "text": "install NVIDIA GPU drivers",
+   "relevant": []
+  },
+  {
+   "id": "q52",
+   "class": "no-answer",
+   "text": "Kafka topic",
+   "relevant": []
+  },
+  {
+   "id": "q53",
+   "class": "no-answer",
+   "text": "Helm chart release",
+   "relevant": []
+  }
+ ]
+}

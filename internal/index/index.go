@@ -1,0 +1,244 @@
+// Package index ranks registry records for a query with BM25, dense embeddings,
+// or both fused by reciprocal rank, and keeps itself consistent as records are
+// upserted, deleted or reconciled against the registry.
+package index
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/Shengboj0324/lfx-meshery-registry-retrieval/internal/registry"
+)
+
+// BM25 parameters, and how many times a component's kind terms are repeated in
+// its document (a simple field weight).
+const (
+	K1         = 1.2
+	B          = 0.75
+	KindWeight = 3
+	RRFK       = 60
+)
+
+// Embedder turns text into vectors. Implementations must be deterministic for a
+// given ID: the ID is part of every content hash.
+type Embedder interface {
+	ID() string
+	EmbedDocuments(ctx context.Context, texts []string) ([][]float32, error)
+	EmbedQuery(ctx context.Context, text string) ([]float32, error)
+}
+
+type doc struct {
+	rec    registry.Record
+	hash   string
+	tf     map[string]int
+	length int
+	vec    []float64 // L2-normalised; nil without an embedder
+}
+
+// Index is safe for concurrent use.
+type Index struct {
+	mu       sync.RWMutex
+	embedder Embedder
+	docs     map[string]*doc
+	postings map[string]map[string]int // term → key → term frequency
+	totalLen int
+}
+
+// New returns an empty index. A nil embedder disables dense and hybrid search.
+func New(e Embedder) *Index {
+	return &Index{embedder: e, docs: map[string]*doc{}, postings: map[string]map[string]int{}}
+}
+
+// Len is the number of indexed records.
+func (ix *Index) Len() int {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	return len(ix.docs)
+}
+
+// Get returns the indexed record for key.
+func (ix *Index) Get(key string) (registry.Record, bool) {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	d, ok := ix.docs[key]
+	if !ok {
+		return registry.Record{}, false
+	}
+	return d.rec, true
+}
+
+// ContentHash identifies everything a record's index entries are derived from:
+//
+//	sha256(projection ‖ embedder ‖ text ‖ filter metadata)
+func ContentHash(r registry.Record, embedderID string) string {
+	h := sha256.New()
+	for _, part := range []string{registry.ProjectionVersion, embedderID, r.Text, r.Type, r.Model,
+		r.ModelVersion, r.Kind, r.APIVersion, fmt.Sprint(r.IsList), strings.Join(r.FromKinds, ","),
+		strings.Join(r.ToKinds, ","), r.Compact} {
+		h.Write([]byte(part))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (ix *Index) embedderID() string {
+	if ix.embedder == nil {
+		return "none"
+	}
+	return ix.embedder.ID()
+}
+
+// Upsert adds or replaces records and returns how many changed. A record whose
+// content hash is unchanged is skipped, so it is not re-embedded.
+func (ix *Index) Upsert(ctx context.Context, recs ...registry.Record) (int, error) {
+	ix.mu.RLock()
+	var changed []registry.Record
+	var hashes []string
+	for _, r := range recs {
+		h := ContentHash(r, ix.embedderID())
+		if d, ok := ix.docs[r.Key]; ok && d.hash == h {
+			continue
+		}
+		changed = append(changed, r)
+		hashes = append(hashes, h)
+	}
+	ix.mu.RUnlock()
+	if len(changed) == 0 {
+		return 0, nil
+	}
+
+	var vecs [][]float32
+	if ix.embedder != nil {
+		texts := make([]string, len(changed))
+		for i, r := range changed {
+			texts[i] = r.Text
+		}
+		var err error
+		if vecs, err = ix.embedder.EmbedDocuments(ctx, texts); err != nil {
+			return 0, fmt.Errorf("embed: %w", err)
+		}
+	}
+
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	for i, r := range changed {
+		ix.remove(r.Key)
+		d := &doc{rec: r, hash: hashes[i], tf: map[string]int{}}
+		for _, t := range documentTerms(r) {
+			d.tf[t]++
+			d.length++
+		}
+		if vecs != nil {
+			d.vec = normalise(vecs[i])
+		}
+		ix.docs[r.Key] = d
+		ix.totalLen += d.length
+		for t, n := range d.tf {
+			if ix.postings[t] == nil {
+				ix.postings[t] = map[string]int{}
+			}
+			ix.postings[t][r.Key] = n
+		}
+	}
+	return len(changed), nil
+}
+
+// Delete removes records and every posting and vector derived from them.
+func (ix *Index) Delete(keys ...string) int {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	n := 0
+	for _, k := range keys {
+		if ix.remove(k) {
+			n++
+		}
+	}
+	return n
+}
+
+func (ix *Index) remove(key string) bool {
+	d, ok := ix.docs[key]
+	if !ok {
+		return false
+	}
+	for t := range d.tf {
+		delete(ix.postings[t], key)
+		if len(ix.postings[t]) == 0 {
+			delete(ix.postings, t)
+		}
+	}
+	ix.totalLen -= d.length
+	delete(ix.docs, key)
+	return true
+}
+
+// Diff is what Reconcile changed.
+type Diff struct {
+	Added, Updated, Deleted, Unchanged []string
+}
+
+// Reconcile makes the index hold exactly recs: new keys are added, keys whose
+// content hash changed are replaced, and keys absent from recs are deleted.
+func (ix *Index) Reconcile(ctx context.Context, recs []registry.Record) (Diff, error) {
+	var diff Diff
+	want := map[string]bool{}
+	ix.mu.RLock()
+	for _, r := range recs {
+		want[r.Key] = true
+		d, ok := ix.docs[r.Key]
+		switch {
+		case !ok:
+			diff.Added = append(diff.Added, r.Key)
+		case d.hash != ContentHash(r, ix.embedderID()):
+			diff.Updated = append(diff.Updated, r.Key)
+		default:
+			diff.Unchanged = append(diff.Unchanged, r.Key)
+		}
+	}
+	for k := range ix.docs {
+		if !want[k] {
+			diff.Deleted = append(diff.Deleted, k)
+		}
+	}
+	ix.mu.RUnlock()
+	sort.Strings(diff.Deleted)
+	ix.Delete(diff.Deleted...)
+	if _, err := ix.Upsert(ctx, recs...); err != nil {
+		return diff, err
+	}
+	return diff, nil
+}
+
+// documentTerms is the BM25 document of a record: its text, with the kind
+// repeated KindWeight times for components.
+func documentTerms(r registry.Record) []string {
+	terms := Tokenize(r.Text)
+	if r.Type == registry.Component {
+		kind := Tokenize(r.Kind)
+		for i := 1; i < KindWeight; i++ {
+			terms = append(terms, kind...)
+		}
+	}
+	return terms
+}
+
+func normalise(v []float32) []float64 {
+	out := make([]float64, len(v))
+	var sum float64
+	for i, x := range v {
+		out[i] = float64(x)
+		sum += float64(x) * float64(x)
+	}
+	if n := math.Sqrt(sum); n > 0 {
+		for i := range out {
+			out[i] /= n
+		}
+	}
+	return out
+}

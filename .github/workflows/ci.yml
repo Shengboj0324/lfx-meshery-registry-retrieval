@@ -1,0 +1,21 @@
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Corpus (sparse checkout of meshery/meshery at the pinned commit)
+        run: ./scripts/fetch_corpus.sh
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Results regenerate from the cached vectors
+        run: |
+          go run ./cmd/registry-eval -offline
+          git diff --exit-code -- results/report.md results/per_query.csv results/metrics.json results/context-example.json

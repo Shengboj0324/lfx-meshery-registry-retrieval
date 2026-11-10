@@ -1,0 +1,9 @@
+# Model versions indexed from meshery/meshery (see UPSTREAM_SHA), as model@version.
+# Stable releases, not Meshery's seeded "latest" (which is a pre-release for kubernetes).
+kubernetes@v1.37.1
+kube-prometheus-stack@92.10.1
+istio-base@1.16.0
+kyverno@v1.19.1
+cert-manager@v1.21.3
+keda@v2.21.0
+linkerd@edge-26.11.1
