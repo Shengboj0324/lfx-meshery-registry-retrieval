@@ -291,3 +291,34 @@ func BenchmarkSearch(b *testing.B) {
 		})
 	}
 }
+
+// Every field of a record is part of its content hash: a display-name-only change
+// replaces the record, so substring search (which reads the display name) is not stale.
+func TestDisplayNameOnlyChangeIsApplied(t *testing.T) {
+	r := registry.Record{Key: "component:k@1/Pod@v1", Type: registry.Component, Model: "k", ModelVersion: "1",
+		Kind: "Pod", APIVersion: "v1", DisplayName: "Pod", Text: "pod"}
+	ix := New(nil)
+	ix.Upsert(ctx, r)
+	r.DisplayName = "Workload Pod"
+	if n, _ := ix.Upsert(ctx, r); n != 1 {
+		t.Fatalf("display-name change skipped (changed %d)", n)
+	}
+	hits, _ := ix.Search(ctx, "workload", Substring, Filter{}, 0)
+	if len(hits) != 1 {
+		t.Errorf("substring search does not see the new display name: %v", hits)
+	}
+}
+
+func TestModelRecordsAreOptIn(t *testing.T) {
+	m := registry.Record{Key: "model:mesh@1", Type: registry.Model, Model: "mesh", ModelVersion: "1", Kind: "mesh", Text: "service mesh model"}
+	c := rec("relationship:mesh@1/x", "edge", "service mesh link")
+	ix := New(nil)
+	ix.Upsert(ctx, m, c)
+	count := func(f Filter) int {
+		hits, _ := ix.Search(ctx, "service mesh", BM25, f, 0)
+		return len(hits)
+	}
+	if count(Filter{}) != 1 || count(Filter{IncludeModels: true}) != 2 || count(Filter{Type: registry.Model}) != 1 {
+		t.Errorf("default %d, includeModels %d, type=model %d", count(Filter{}), count(Filter{IncludeModels: true}), count(Filter{Type: registry.Model}))
+	}
+}

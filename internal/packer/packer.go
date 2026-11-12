@@ -8,6 +8,7 @@ package packer
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 
 	"github.com/Shengboj0324/lfx-meshery-registry-retrieval/internal/index"
@@ -23,9 +24,16 @@ const (
 	ValidateWith = "POST /api/registry/relationships/evaluate"
 )
 
-// Tokens estimates tokens as ⌈chars/4⌉ plus SafetyMargin. The unit is an
+// Tokens estimates tokens as ⌈bytes/4⌉ plus SafetyMargin. The unit is an
 // estimate, not a model tokenizer; see the open question in meshery/meshery#19645.
 func Tokens(s string) int { return (len(s)+3)/4 + SafetyMargin }
+
+// EntryTokens is the estimated cost of an entry as serialized in the response:
+// its key, form and score as well as its text.
+func EntryTokens(e Entry) int {
+	b, _ := json.Marshal(e)
+	return Tokens(string(b))
+}
 
 // Entry is one record in the context.
 type Entry struct {
@@ -67,33 +75,35 @@ func Pack(ctx context.Context, ix *index.Index, all []registry.Record, intent st
 		}
 	}
 
-	var rels []registry.Record // every registered relationship, hit or not
+	var rels []registry.Record // registered relationships the filters admit, hit or not
 	for _, r := range all {
-		if r.Type == registry.Relationship {
+		if f.AllowsRelationship(r) {
 			rels = append(rels, r)
 		}
 	}
 	sort.Slice(rels, func(i, j int) bool { return rels[i].Key < rels[j].Key })
 
-	// Greedy by score. As soon as the packed components include two kinds a
-	// registered relationship connects, that relationship is packed next, so the
-	// connections between selected records take precedence over weaker records.
-	packedKinds := map[string]bool{}
+	// Greedy by score. As soon as the packed components include two "model/Kind"
+	// endpoints a registered relationship connects, that relationship is packed
+	// next, so connections between selected records come before weaker records.
+	packedRefs := map[string]bool{}
 	added := map[string]bool{}
 	place := func(rec registry.Record, score float64, isLink bool) bool {
-		e := Entry{Key: rec.Key, Score: score}
+		full := Entry{Key: rec.Key, Form: "full", Score: score, Text: rec.Text}
+		compact := Entry{Key: rec.Key, Form: "compact", Score: score, Text: rec.Compact}
+		var e Entry
 		switch {
-		case out.TokensUsed+Tokens(rec.Text) <= budget:
-			e.Form, e.Text = "full", rec.Text
-		case out.TokensUsed+Tokens(rec.Compact) <= budget:
-			e.Form, e.Text = "compact", rec.Compact
+		case out.TokensUsed+EntryTokens(full) <= budget:
+			e = full
+		case out.TokensUsed+EntryTokens(compact) <= budget:
+			e = compact
 			out.Truncated = true
 		default:
 			out.Dropped = append(out.Dropped, rec.Key)
 			out.Truncated = true
 			return false
 		}
-		out.TokensUsed += Tokens(e.Text)
+		out.TokensUsed += EntryTokens(e)
 		if isLink {
 			out.Relationships = append(out.Relationships, e)
 		} else {
@@ -108,9 +118,9 @@ func Pack(ctx context.Context, ix *index.Index, all []registry.Record, intent st
 		if !place(h.Record, h.Score, false) || h.Record.Type != registry.Component {
 			continue
 		}
-		packedKinds[h.Record.Kind] = true
+		packedRefs[h.Record.Model+"/"+h.Record.Kind] = true
 		for _, r := range rels {
-			if !added[r.Key] && countNamed(r, packedKinds) >= 2 {
+			if !added[r.Key] && countNamed(r, packedRefs) >= 2 {
 				added[r.Key] = true
 				place(r, 0, true)
 			}
@@ -119,19 +129,21 @@ func Pack(ctx context.Context, ix *index.Index, all []registry.Record, intent st
 	return out, nil
 }
 
-// countNamed counts distinct selected kinds named on a relationship's from and
-// to sides, requiring at least one on each side.
-func countNamed(r registry.Record, kinds map[string]bool) int {
+// countNamed counts distinct packed "model/Kind" endpoints named on a
+// relationship's from and to sides, requiring at least one on each side. It
+// compares endpoint identities only; whether the selectors' match conditions
+// hold for these records is for the policy engine to decide.
+func countNamed(r registry.Record, refs map[string]bool) int {
 	from, to := 0, 0
 	named := map[string]bool{}
-	for _, k := range r.FromKinds {
-		if kinds[k] {
+	for _, k := range r.FromRefs {
+		if refs[k] {
 			from++
 			named[k] = true
 		}
 	}
-	for _, k := range r.ToKinds {
-		if kinds[k] {
+	for _, k := range r.ToRefs {
+		if refs[k] {
 			to++
 			named[k] = true
 		}

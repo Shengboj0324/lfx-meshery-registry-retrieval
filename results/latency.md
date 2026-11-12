@@ -1,15 +1,15 @@
 | Embedder | Index build (ms/record) | Query embedding p50 / p95 / p99 (ms) |
 |---|---|---|
-| none (BM25 only) | 0.019 | — |
-| ollama:all-minilm@1b226e2802db | cached | 7.0 / 27.9 / 44.0 |
-| ollama:nomic-embed-text@0a109f422b47 | cached | 13.6 / 19.8 / 30.4 |
+| none (BM25 only) | 0.021 | — |
+| ollama:all-minilm@1b226e2802db | cached | 6.6 / 17.0 / 43.2 |
+| ollama:nomic-embed-text@0a109f422b47 | cached | 13.8 / 39.6 / 100.1 |
 
 | Method | Search p50 / p95 / p99 (µs) |
 |---|---|
-| substring (Meshery today) | 10 / 14 / 16 |
-| bm25 | 27 / 85 / 280 |
-| dense (all-minilm) | 125 / 152 / 607 |
-| hybrid (all-minilm) | 201 / 324 / 904 |
-| dense (nomic-embed-text) | 207 / 220 / 653 |
-| hybrid (nomic-embed-text) | 288 / 398 / 926 |
-| context packing, budget 1000 (hybrid (all-minilm)) | 244 / 584 / 964 |
+| substring (Meshery today) | 11 / 16 / 21 |
+| bm25 | 27 / 84 / 242 |
+| dense (all-minilm) | 127 / 154 / 665 |
+| hybrid (all-minilm) | 204 / 332 / 945 |
+| dense (nomic-embed-text) | 214 / 259 / 732 |
+| hybrid (nomic-embed-text) | 289 / 406 / 1018 |
+| context packing, budget 1000 (hybrid (all-minilm)) | 276 / 813 / 1120 |

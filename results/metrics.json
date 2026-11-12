@@ -1,7 +1,7 @@
 {
   "bm25": {
-    "mrr": 0.585,
-    "ndcg10": 0.65
+    "mrr": 0.595,
+    "ndcg10": 0.656
   },
   "dense (all-minilm)": {
     "mrr": 0.664,
@@ -13,11 +13,11 @@
   },
   "hybrid (all-minilm)": {
     "mrr": 0.657,
-    "ndcg10": 0.721
+    "ndcg10": 0.723
   },
   "hybrid (nomic-embed-text)": {
-    "mrr": 0.619,
-    "ndcg10": 0.659
+    "mrr": 0.63,
+    "ndcg10": 0.665
   },
   "substring (Meshery today)": {
     "mrr": 0.067,

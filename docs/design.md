@@ -24,16 +24,19 @@ flowchart LR
 
 ## 2. Records and stable keys
 
-`internal/registry` reads the model directories listed in [`corpus.txt`](../corpus.txt). It uses stable releases, not the seeder's "latest", which for Kubernetes is a pre-release (meshkit #1139). Each component and relationship becomes a `Record` with a key derived from its content:
+`internal/registry` reads the model directories listed in [`corpus.txt`](../corpus.txt). It uses stable releases, not the seeder's "latest", which for Kubernetes is a pre-release (meshkit #1139). Each model, component and relationship becomes a `Record` with a key derived from its content:
 
 | Entity | Key |
 |---|---|
+| model | `model:{name}@{version}` |
 | component | `component:{model}@{modelVersion}/{kind}@{apiVersion}`, the same natural key Meshery deduplicates on |
 | relationship | `relationship:{model}@{modelVersion}/{kind}.{type}.{subType}/{sha256(canonical selectors)[:12]}` |
 
 The model version is part of the key. Moving Kubernetes from v1.36.1 to v1.37.1 is therefore a delete of every v1.36.1 record and an add of every v1.37.1 record, never an in-place update that could leave old text behind.
 
-A relationship's type is read from the JSON content, never from the file name. Some files named `edge-binding-*` declare `non-binding`; a test checks this.
+A relationship's type is read from the JSON content, never from the file name. Some files named `edge-binding-*` declare `non-binding`; a test checks this. Each endpoint is recorded as `model/Kind` from its selector, because selectors cross models: a `kube-prometheus-stack` relationship points at `kubernetes/ServiceAccount`.
+
+`model.json` has no description, so a model record's text is its names, version, category and the kinds it defines. Model records are excluded from rankings unless a request asks for them (`type=model` or `includeModels`).
 
 **Projection `p1`** (the text that is ranked):
 
@@ -96,13 +99,14 @@ flowchart TD
   G -->|full form fits| F[pack full]
   G -->|only compact fits| C[pack compact, truncated]
   G -->|neither| X[drop]
-  F & C --> K{"a registered relationship now names<br/>two packed component kinds?"}
+  F & C --> K{"a registered relationship the filters admit<br/>now names two packed model/Kind endpoints?"}
   K -->|yes| R[pack that relationship next]
   K -->|no| G
   R --> G
 ```
 
-- **Relationships come only from the registry,** never from similarity. A relationship is added once its allow selectors name at least two packed kinds, with at least one on each side. It is packed ahead of weaker records: in the example, the registered `Deployment → HorizontalPodAutoscaler` relationship follows HPA and Deployment directly ([results/context-example.json](../results/context-example.json)).
+- **Relationships come only from the registry,** never from similarity. A relationship is added once its allow selectors name at least two packed components by model and kind, with at least one on each side, and only if the request's type, model and model-version filters admit it. Endpoint identity is all that is matched; the selectors' match conditions are left to the policy engine. It is packed ahead of weaker records: in the example, the registered `Deployment → HorizontalPodAutoscaler` relationship follows HPA and Deployment directly ([results/context-example.json](../results/context-example.json)).
+- **Budget accounting.** Each entry's cost is the estimate applied to the entry as serialized: key, form, score and text. Other response fields (filters, dropped keys) are not counted, and the estimate is not a model tokenizer, so `tokensUsed ≤ B` holds for the estimate only.
 - **The output** reports `tokensUsed ≤ B`, `truncated`, the dropped keys, and `validity: "not-validated"` with `validateWith: POST /api/registry/relationships/evaluate`. Retrieval selects candidates; Meshery's policy engine decides whether a design is valid.
 
 ## 5. Keeping the index consistent
@@ -110,8 +114,10 @@ flowchart TD
 For each record, the content hash is
 
 $$
-h=\text{sha256}(\text{projection} \Vert \text{embedder ID} \Vert \text{text} \Vert \text{filter metadata} \Vert \text{compact form}).
+h=\text{sha256}(\text{projection} \Vert \text{embedder ID} \Vert \text{JSON}(\text{record})),
 $$
+
+covering every field of the record, so a change that only affects one search path (such as a display name, which only substring search reads) still replaces the record.
 
 | Operation | Effect |
 |---|---|

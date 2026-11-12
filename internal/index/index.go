@@ -7,10 +7,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
-	"strings"
 	"sync"
 
 	"github.com/Shengboj0324/lfx-meshery-registry-retrieval/internal/registry"
@@ -73,17 +73,16 @@ func (ix *Index) Get(key string) (registry.Record, bool) {
 	return d.rec, true
 }
 
-// ContentHash identifies everything a record's index entries are derived from:
+// ContentHash identifies everything a record's index entries and search results
+// are derived from: the projection version, the embedder, and every field of the
+// record (text, filter metadata, display name, endpoints, compact form, source).
 //
-//	sha256(projection ‖ embedder ‖ text ‖ filter metadata)
+//	sha256(projection ‖ embedder ‖ JSON(record))
 func ContentHash(r registry.Record, embedderID string) string {
+	body, _ := json.Marshal(r) // field order is fixed by the struct
 	h := sha256.New()
-	for _, part := range []string{registry.ProjectionVersion, embedderID, r.Text, r.Type, r.Model,
-		r.ModelVersion, r.Kind, r.APIVersion, fmt.Sprint(r.IsList), strings.Join(r.FromKinds, ","),
-		strings.Join(r.ToKinds, ","), r.Compact} {
-		h.Write([]byte(part))
-		h.Write([]byte{0})
-	}
+	h.Write([]byte(registry.ProjectionVersion + "\x00" + embedderID + "\x00"))
+	h.Write(body)
 	return hex.EncodeToString(h.Sum(nil))
 }
 

@@ -3,7 +3,7 @@
 //
 //	registry-search search  -q "autoscale pods on CPU" [-method hybrid] [-model kubernetes] [-k 10]
 //	registry-search context -q "expose a deployment" -budget 800
-//	registry-search serve   -addr :8080     # GET /search?q=&method=&model=&type=&apiVersion=&k=, POST /context
+//	registry-search serve   -addr :8080     # GET /search?q=&method=&model=&type=&apiVersion=&includeModels=&k=, POST /context
 //
 // Dense and hybrid search use an Ollama embedding model through the vector
 // cache in eval/embeddings (-embedder all-minilm); -embedder none gives BM25 only.
@@ -48,6 +48,7 @@ func main() {
 	fs.StringVar(&f.ModelVersion, "model-version", "", "model version")
 	fs.StringVar(&f.APIVersion, "api-version", "", "component apiVersion")
 	fs.BoolVar(&f.IncludeLists, "include-lists", false, "include *List kinds")
+	fs.BoolVar(&f.IncludeModels, "include-models", false, "include model records (or use -type model)")
 	fs.Parse(os.Args[2:])
 
 	ctx := context.Background()
@@ -75,7 +76,8 @@ func main() {
 		http.HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {
 			v := r.URL.Query()
 			filter := index.Filter{Type: v.Get("type"), Model: v.Get("model"), ModelVersion: v.Get("modelVersion"),
-				APIVersion: v.Get("apiVersion"), IncludeLists: v.Get("includeLists") == "true"}
+				APIVersion: v.Get("apiVersion"), IncludeLists: v.Get("includeLists") == "true",
+				IncludeModels: v.Get("includeModels") == "true"}
 			m := index.Method(v.Get("method"))
 			if m == "" {
 				m = index.Hybrid

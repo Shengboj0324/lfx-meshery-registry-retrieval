@@ -28,14 +28,18 @@ var Methods = []Method{Substring, BM25, Dense, Hybrid}
 
 // Filter restricts candidates before ranking. Empty fields match everything.
 type Filter struct {
-	Type         string `json:"type,omitempty"`
-	Model        string `json:"model,omitempty"`
-	ModelVersion string `json:"modelVersion,omitempty"`
-	APIVersion   string `json:"apiVersion,omitempty"`
-	IncludeLists bool   `json:"includeLists,omitempty"` // *List kinds are excluded unless set
+	Type          string `json:"type,omitempty"`
+	Model         string `json:"model,omitempty"`
+	ModelVersion  string `json:"modelVersion,omitempty"`
+	APIVersion    string `json:"apiVersion,omitempty"`
+	IncludeLists  bool   `json:"includeLists,omitempty"`  // *List kinds are excluded unless set
+	IncludeModels bool   `json:"includeModels,omitempty"` // model records are excluded unless set or Type is "model"
 }
 
 func (f Filter) match(r registry.Record) bool {
+	if r.Type == registry.Model && f.Type != registry.Model && !f.IncludeModels {
+		return false
+	}
 	return (f.Type == "" || r.Type == f.Type) &&
 		(f.Model == "" || r.Model == f.Model) &&
 		(f.ModelVersion == "" || r.ModelVersion == f.ModelVersion) &&
@@ -53,7 +57,20 @@ func (f Filter) describe() []string {
 	if !f.IncludeLists {
 		out = append(out, "exclude *List kinds")
 	}
+	if !f.IncludeModels && f.Type != registry.Model {
+		out = append(out, "exclude model records")
+	}
 	return out
+}
+
+// AllowsRelationship reports whether the filter admits a relationship added to a
+// context because it connects selected records: type, model and model version
+// apply; component-only fields (apiVersion, *List) do not.
+func (f Filter) AllowsRelationship(r registry.Record) bool {
+	return r.Type == registry.Relationship &&
+		(f.Type == "" || f.Type == registry.Relationship) &&
+		(f.Model == "" || r.Model == f.Model) &&
+		(f.ModelVersion == "" || r.ModelVersion == f.ModelVersion)
 }
 
 // Explanation says why a record ranked where it did.

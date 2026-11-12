@@ -17,6 +17,7 @@ import (
 
 // Entity types.
 const (
+	Model        = "model"
 	Component    = "component"
 	Relationship = "relationship"
 )
@@ -41,9 +42,14 @@ type Record struct {
 	RelSubType   string   `json:"relSubType,omitempty"`  // reference, network, mount, ...
 	FromKinds    []string `json:"fromKinds,omitempty"`   // relationships: kinds on the "from" side of allow selectors
 	ToKinds      []string `json:"toKinds,omitempty"`
-	Text         string   `json:"text"`    // projection used for ranking (see ProjectionVersion)
-	Compact      string   `json:"compact"` // short form used when the context budget is tight
-	Source       string   `json:"source"`  // file path relative to the corpus root
+	// FromRefs and ToRefs qualify each endpoint kind with the model its selector
+	// names, as "model/Kind" (e.g. "kubernetes/ServiceAccount" in a
+	// kube-prometheus-stack relationship).
+	FromRefs []string `json:"fromRefs,omitempty"`
+	ToRefs   []string `json:"toRefs,omitempty"`
+	Text     string   `json:"text"`    // projection used for ranking (see ProjectionVersion)
+	Compact  string   `json:"compact"` // short form used when the context budget is tight
+	Source   string   `json:"source"`  // file path relative to the corpus root
 }
 
 // ProjectionVersion identifies how Text is built; it is part of every content hash.
@@ -81,7 +87,59 @@ func LoadModel(root, model, version string) ([]Record, error) {
 	if len(out) == 0 {
 		return nil, fmt.Errorf("no definitions under %s", dir)
 	}
-	return out, nil
+	m, err := modelRecord(root, dir, model, version, out)
+	if err != nil {
+		return nil, err
+	}
+	return append([]Record{m}, out...), nil
+}
+
+type modelFile struct {
+	DisplayName string `json:"displayName"`
+	Category    struct {
+		Name string `json:"name"`
+	} `json:"category"`
+	SubCategory string `json:"subCategory"`
+}
+
+// modelRecord describes a model version by its names, category and the
+// component kinds it defines; model.json itself carries no description.
+func modelRecord(root, dir, model, version string, defs []Record) (Record, error) {
+	path := filepath.Join(dir, "model.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return Record{}, err
+	}
+	var mf modelFile
+	if err := json.Unmarshal(raw, &mf); err != nil {
+		return Record{}, fmt.Errorf("%s: %w", path, err)
+	}
+	var kinds []string
+	rels := 0
+	for _, d := range defs {
+		switch {
+		case d.Type == Relationship:
+			rels++
+		case !d.IsList:
+			kinds = append(kinds, d.Kind)
+		}
+	}
+	sort.Strings(kinds)
+	rel, _ := filepath.Rel(root, path)
+	return Record{
+		Key:          fmt.Sprintf("model:%s@%s", model, version),
+		Type:         Model,
+		Model:        model,
+		ModelVersion: version,
+		Kind:         model,
+		DisplayName:  mf.DisplayName,
+		Text: fmt.Sprintf("Model %s (%s) %s. Category %s / %s. Defines %d components: %s. %d relationships.",
+			mf.DisplayName, model, version, mf.Category.Name, mf.SubCategory, len(kinds),
+			strings.Join(kinds, ", "), rels),
+		Compact: fmt.Sprintf("Model %s@%s (%s): %d components, %d relationships", model, version,
+			mf.Category.Name, len(kinds), rels),
+		Source: rel,
+	}, nil
 }
 
 // LoadCorpus reads every model@version listed, in order.
@@ -272,13 +330,23 @@ func parseRelationship(raw []byte, model, version string) (Record, error) {
 		return Record{}, fmt.Errorf("relationship without kind or type")
 	}
 	from, to := map[string]bool{}, map[string]bool{}
+	fromRefs, toRefs := map[string]bool{}, map[string]bool{}
+	ref := func(sel selector) string {
+		m := sel.Model.Name
+		if m == "" {
+			m = model
+		}
+		return m + "/" + sel.Kind
+	}
 	var clauses []string
 	for _, s := range rel.Selectors {
 		for _, f := range s.Allow.From {
 			from[f.Kind] = true
+			fromRefs[ref(f)] = true
 		}
 		for _, t := range s.Allow.To {
 			to[t.Kind] = true
+			toRefs[ref(t)] = true
 		}
 		clauses = append(clauses, describeSelector(s.Allow.From, s.Allow.To))
 	}
@@ -295,6 +363,8 @@ func parseRelationship(raw []byte, model, version string) (Record, error) {
 		RelSubType:   rel.SubType,
 		FromKinds:    sortedSet(from),
 		ToKinds:      sortedSet(to),
+		FromRefs:     sortedSet(fromRefs),
+		ToRefs:       sortedSet(toRefs),
 	}
 	head := fmt.Sprintf("%s/%s/%s relationship in %s %s", rel.Kind, rel.Type, rel.SubType, model, version)
 	r.Text = head + ": " + strings.Join(clauses, "; ") + "."

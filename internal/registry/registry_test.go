@@ -111,7 +111,32 @@ func TestKeysAreStableAndUnique(t *testing.T) {
 		}
 		seen[a[i].Key] = true
 	}
-	if len(a) != 364 {
-		t.Errorf("%d records, want 364", len(a))
+	if len(a) != 371 {
+		t.Errorf("%d records, want 371 (7 models, 215 components, 149 relationships)", len(a))
+	}
+}
+
+func TestModelRecordsAndQualifiedEndpoints(t *testing.T) {
+	needCorpus(t)
+	recs, err := LoadModel(corpusRoot, "kube-prometheus-stack", "92.10.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := recs[0]
+	if m.Type != Model || m.Key != "model:kube-prometheus-stack@92.10.1" ||
+		!strings.Contains(m.Text, "ServiceMonitor") || !strings.Contains(m.Text, "20 relationships") {
+		t.Fatalf("model record = %+v", m)
+	}
+	// kube-prometheus-stack relationships point at Kubernetes kinds; the endpoint keeps the selector's model.
+	found := false
+	for _, r := range recs {
+		for _, ref := range append(append([]string{}, r.FromRefs...), r.ToRefs...) {
+			if ref == "kubernetes/ServiceAccount" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Error("no relationship endpoint qualified as kubernetes/ServiceAccount")
 	}
 }

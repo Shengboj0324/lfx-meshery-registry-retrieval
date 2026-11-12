@@ -40,7 +40,7 @@ func TestBudgetIsNeverExceeded(t *testing.T) {
 			}
 			sum := 0
 			for _, e := range append(append([]Entry{}, c.Records...), c.Relationships...) {
-				sum += Tokens(e.Text)
+				sum += EntryTokens(e)
 			}
 			if c.TokensUsed != sum || c.TokensUsed > budget {
 				t.Fatalf("%q budget %d: tokensUsed %d, entries sum %d", intent, budget, c.TokensUsed, sum)
@@ -62,10 +62,10 @@ func TestOnlyRegisteredRelationshipsBetweenSelectedKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kinds := map[string]bool{}
+	refs := map[string]bool{}
 	for _, e := range c.Records {
 		if r := byKey[e.Key]; r.Type == registry.Component {
-			kinds[r.Kind] = true
+			refs[r.Model+"/"+r.Kind] = true
 		}
 	}
 	if len(c.Relationships) == 0 {
@@ -76,8 +76,8 @@ func TestOnlyRegisteredRelationshipsBetweenSelectedKinds(t *testing.T) {
 		if !ok || r.Type != registry.Relationship {
 			t.Fatalf("relationship %s is not a registered record", e.Key)
 		}
-		if countNamed(r, kinds) < 2 {
-			t.Errorf("%s names fewer than two selected kinds (%v → %v)", e.Key, r.FromKinds, r.ToKinds)
+		if countNamed(r, refs) < 2 {
+			t.Errorf("%s names fewer than two packed model/kind endpoints (%v → %v)", e.Key, r.FromRefs, r.ToRefs)
 		}
 	}
 	if c.Truncated || len(c.Dropped) > 0 {
@@ -118,12 +118,17 @@ func TestConnectingRelationshipComesBeforeWeakerRecords(t *testing.T) {
 	link := registry.Record{Key: "relationship:k@1/edge.non-binding.reference/abc", Type: registry.Relationship,
 		Model: "k", ModelVersion: "1", Kind: "edge", RelType: "non-binding", RelSubType: "reference",
 		FromKinds: []string{"Deployment"}, ToKinds: []string{"HorizontalPodAutoscaler"},
+		FromRefs: []string{"k/Deployment"}, ToRefs: []string{"k/HorizontalPodAutoscaler"},
 		Text: "edge/non-binding/reference: allows Deployment → HorizontalPodAutoscaler", Compact: "Deployment → HPA"}
 	all := []registry.Record{hpa, dep, weak, link}
 	ix := index.New(nil) // BM25 only
 	ix.Upsert(ctx, all...)
 
-	budget := Tokens(hpa.Text) + Tokens(dep.Text) + Tokens(link.Text)
+	entry := func(r registry.Record, form, text string, score float64) int {
+		return EntryTokens(Entry{Key: r.Key, Form: form, Score: score, Text: text})
+	}
+	// Scores are not known in advance; a few tokens of slack cover their digits.
+	budget := entry(hpa, "full", hpa.Text, 0) + entry(dep, "full", dep.Text, 0) + entry(link, "full", link.Text, 0) + 12
 	c, err := Pack(ctx, ix, all, "autoscale a deployment on cpu", budget, index.Filter{})
 	if err != nil {
 		t.Fatal(err)
@@ -135,5 +140,49 @@ func TestConnectingRelationshipComesBeforeWeakerRecords(t *testing.T) {
 		if e.Key == weak.Key {
 			t.Errorf("weaker record packed ahead of the connecting relationship")
 		}
+	}
+}
+
+func TestRelationshipsRespectFiltersAndModels(t *testing.T) {
+	comp := func(model, kind, text string) registry.Record {
+		return registry.Record{Key: "component:" + model + "@1/" + kind + "@v1", Type: registry.Component, Model: model,
+			ModelVersion: "1", Kind: kind, APIVersion: "v1", Text: text, Compact: kind}
+	}
+	link := func(model, from, to string) registry.Record {
+		return registry.Record{Key: "relationship:" + model + "@1/edge.non-binding.network/" + from + to, Type: registry.Relationship,
+			Model: model, ModelVersion: "1", Kind: "edge", RelType: "non-binding", RelSubType: "network",
+			FromKinds: []string{"Gateway"}, ToKinds: []string{"Route"},
+			FromRefs: []string{from}, ToRefs: []string{to}, Text: "gateway route link", Compact: "link"}
+	}
+	gw, route := comp("mesh", "Gateway", "gateway traffic"), comp("mesh", "Route", "route traffic")
+	own := link("mesh", "mesh/Gateway", "mesh/Route")
+	other := link("other", "other/Gateway", "other/Route") // same kind names, another model
+	all := []registry.Record{gw, route, own, other}
+	ix := index.New(nil)
+	ix.Upsert(ctx, all...)
+
+	rels := func(f index.Filter) []string {
+		c, err := Pack(ctx, ix, all, "gateway route traffic", 10000, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var keys []string
+		for _, e := range c.Relationships {
+			keys = append(keys, e.Key)
+		}
+		return keys
+	}
+	if got := rels(index.Filter{Type: registry.Component}); len(got) != 0 {
+		t.Errorf("type=component still adds relationships: %v", got)
+	}
+	if got := rels(index.Filter{Model: "mesh", Type: registry.Component}); len(got) != 0 {
+		t.Errorf("type filter ignored: %v", got)
+	}
+	got := rels(index.Filter{Model: "mesh"})
+	if len(got) != 1 || got[0] != own.Key {
+		t.Errorf("model=mesh relationships = %v, want only %s (not the same-named kinds of model other)", got, own.Key)
+	}
+	if got := rels(index.Filter{Model: "elsewhere"}); len(got) != 0 {
+		t.Errorf("model filter ignored: %v", got)
 	}
 }
