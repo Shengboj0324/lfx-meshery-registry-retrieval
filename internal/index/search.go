@@ -109,7 +109,10 @@ func (ix *Index) Search(ctx context.Context, query string, method Method, f Filt
 		if err != nil {
 			return nil, fmt.Errorf("embed query: %w", err)
 		}
-		dense := ix.dense(normalise(qv), f)
+		dense, err := ix.dense(normalise(qv), f)
+		if err != nil {
+			return nil, err
+		}
 		if method == Dense {
 			hits = dense
 		} else {
@@ -207,9 +210,12 @@ func (ix *Index) bm25(query string, f Filter) []Hit {
 	return hits
 }
 
-func (ix *Index) dense(qv []float64, f Filter) []Hit {
+func (ix *Index) dense(qv []float64, f Filter) ([]Hit, error) {
 	ix.mu.RLock()
 	defer ix.mu.RUnlock()
+	if ix.dim != 0 && len(qv) != ix.dim {
+		return nil, fmt.Errorf("embed query: vector has dimension %d, index has %d", len(qv), ix.dim)
+	}
 	hits := make([]Hit, 0, len(ix.docs))
 	for key, d := range ix.docs {
 		if d.vec == nil || !f.match(d.rec) {
@@ -226,7 +232,7 @@ func (ix *Index) dense(qv []float64, f Filter) []Hit {
 	for i := range hits {
 		hits[i].Explanation.DenseRank = i + 1
 	}
-	return hits
+	return hits, nil
 }
 
 // fuse combines two rankings by RRF(d) = Σ_r 1/(RRFK + rank_r(d)).

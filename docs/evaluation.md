@@ -100,4 +100,4 @@ These figures are from the committed [results/latency.md](../results/latency.md)
 - **Small sample.** 48 judged queries, written by one person. The intervals are wide, and per-class numbers rest on 4–23 queries each.
 - **No inter-annotator agreement.** Grades were assigned once, with no second judge.
 - **One version per model**, except in the staleness tests. Real registries hold many versions, which would make the version-mismatch category matter.
-- **Estimated tokens.** The token estimate is $\lceil\text{chars}/4\rceil + 8$, not a model tokenizer.
+- **Estimated tokens.** The token estimate is $\lceil\text{bytes}/4\rceil + 8$, not a model tokenizer.

@@ -71,7 +71,7 @@ func main() {
 	case "context":
 		c, err := packer.Pack(ctx, ix, recs, *q, *budget, f)
 		check(err)
-		printJSON(os.Stdout, c)
+		check(printJSON(os.Stdout, c))
 	case "serve":
 		http.HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {
 			v := r.URL.Query()
@@ -88,7 +88,7 @@ func main() {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			printJSON(w, map[string]any{"total_count": len(hits), "results": hits})
+			respond(w, r, map[string]any{"total_count": len(hits), "results": hits})
 		})
 		http.HandleFunc("POST /context", func(w http.ResponseWriter, r *http.Request) {
 			var req struct {
@@ -105,7 +105,7 @@ func main() {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			printJSON(w, c)
+			respond(w, r, c)
 		})
 		log.Printf("%d records indexed; listening on %s", ix.Len(), *addr)
 		check(http.ListenAndServe(*addr, nil))
@@ -138,10 +138,19 @@ func newEmbedder(ctx context.Context, model, url string) index.Embedder {
 	return c
 }
 
-func printJSON(w interface{ Write([]byte) (int, error) }, v any) {
+func printJSON(w interface{ Write([]byte) (int, error) }, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	check(enc.Encode(v))
+	return enc.Encode(v)
+}
+
+// respond writes v as the response. A failed write (the client went away) ends
+// only this request; the status line has already been sent, so it is logged.
+func respond(w http.ResponseWriter, r *http.Request, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := printJSON(w, v); err != nil {
+		log.Printf("%s %s: writing response: %v", r.Method, r.URL.Path, err)
+	}
 }
 
 func check(err error) {

@@ -115,6 +115,8 @@ func Pack(ctx context.Context, ix *index.Index, all []registry.Record, intent st
 		if added[h.Key] {
 			continue // a relationship already packed because it connects packed kinds
 		}
+		// Marked even when it does not fit: the budget only shrinks, so it never will.
+		added[h.Key] = true
 		if !place(h.Record, h.Score, false) || h.Record.Type != registry.Component {
 			continue
 		}

@@ -186,3 +186,27 @@ func TestRelationshipsRespectFiltersAndModels(t *testing.T) {
 		t.Errorf("model filter ignored: %v", got)
 	}
 }
+
+func TestRelationshipRankedBeforeItsEndpointsIsPackedOnce(t *testing.T) {
+	recs := []registry.Record{
+		{Key: "rel", Type: registry.Relationship, Model: "m", Text: "needle", Compact: "link",
+			FromRefs: []string{"m/A"}, ToRefs: []string{"m/B"}},
+		{Key: "a", Type: registry.Component, Model: "m", Kind: "A", Text: "needle irrelevant words added", Compact: "A"},
+		{Key: "b", Type: registry.Component, Model: "m", Kind: "B", Text: "needle more irrelevant words added here", Compact: "B"},
+	}
+	ix := index.New(nil)
+	if _, err := ix.Upsert(ctx, recs...); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Pack(ctx, ix, recs, "needle", 10000, index.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int{}
+	for _, e := range append(out.Records, out.Relationships...) {
+		counts[e.Key]++
+	}
+	if counts["rel"] != 1 || counts["a"] != 1 || counts["b"] != 1 {
+		t.Errorf("each record must be packed once: %v", counts)
+	}
+}

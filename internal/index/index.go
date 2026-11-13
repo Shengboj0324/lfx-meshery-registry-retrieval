@@ -41,9 +41,13 @@ type doc struct {
 	vec    []float64 // L2-normalised; nil without an embedder
 }
 
-// Index is safe for concurrent use.
+// Index is safe for concurrent use. Writes (Upsert, Delete, Reconcile) are
+// serialised by wmu, which is held while embedding; mu guards the data and is
+// held for writing only while a prepared change is applied.
 type Index struct {
+	wmu      sync.Mutex
 	mu       sync.RWMutex
+	dim      int // length of every indexed vector; 0 when there are none
 	embedder Embedder
 	docs     map[string]*doc
 	postings map[string]map[string]int // term → key → term frequency
@@ -96,45 +100,85 @@ func (ix *Index) embedderID() string {
 // Upsert adds or replaces records and returns how many changed. A record whose
 // content hash is unchanged is skipped, so it is not re-embedded.
 func (ix *Index) Upsert(ctx context.Context, recs ...registry.Record) (int, error) {
+	ix.wmu.Lock()
+	defer ix.wmu.Unlock()
+	p, err := ix.prepare(ctx, recs)
+	if err != nil {
+		return 0, err
+	}
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	ix.apply(p)
+	return len(p.recs), nil
+}
+
+// prepared holds the changed records of a write, embedded but not yet applied.
+type prepared struct {
+	recs   []registry.Record
+	hashes []string
+	vecs   [][]float32
+}
+
+// prepare selects the records whose content hash changed and embeds them. The
+// caller holds wmu, so no other write can change the index before apply.
+func (ix *Index) prepare(ctx context.Context, recs []registry.Record) (prepared, error) {
+	var p prepared
 	ix.mu.RLock()
-	var changed []registry.Record
-	var hashes []string
 	for _, r := range recs {
 		h := ContentHash(r, ix.embedderID())
 		if d, ok := ix.docs[r.Key]; ok && d.hash == h {
 			continue
 		}
-		changed = append(changed, r)
-		hashes = append(hashes, h)
+		p.recs = append(p.recs, r)
+		p.hashes = append(p.hashes, h)
 	}
 	ix.mu.RUnlock()
-	if len(changed) == 0 {
-		return 0, nil
+	if len(p.recs) == 0 || ix.embedder == nil {
+		return p, nil
 	}
-
-	var vecs [][]float32
-	if ix.embedder != nil {
-		texts := make([]string, len(changed))
-		for i, r := range changed {
-			texts[i] = r.Text
+	texts := make([]string, len(p.recs))
+	for i, r := range p.recs {
+		texts[i] = r.Text
+	}
+	vecs, err := ix.embedder.EmbedDocuments(ctx, texts)
+	if err != nil {
+		return p, fmt.Errorf("embed: %w", err)
+	}
+	if len(vecs) != len(texts) {
+		return p, fmt.Errorf("embed: %d vectors for %d documents", len(vecs), len(texts))
+	}
+	dim := ix.dimension()
+	for i, v := range vecs {
+		if dim == 0 {
+			dim = len(v)
 		}
-		var err error
-		if vecs, err = ix.embedder.EmbedDocuments(ctx, texts); err != nil {
-			return 0, fmt.Errorf("embed: %w", err)
+		if len(v) == 0 || len(v) != dim {
+			return p, fmt.Errorf("embed: vector for %q has dimension %d, want %d", p.recs[i].Key, len(v), dim)
 		}
 	}
+	p.vecs = vecs
+	return p, nil
+}
 
-	ix.mu.Lock()
-	defer ix.mu.Unlock()
-	for i, r := range changed {
+// dimension is the length of the indexed vectors, or 0 if there are none.
+func (ix *Index) dimension() int {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	return ix.dim
+}
+
+// apply writes prepared records; the caller holds mu for writing.
+func (ix *Index) apply(p prepared) {
+	for i, r := range p.recs {
 		ix.remove(r.Key)
-		d := &doc{rec: r, hash: hashes[i], tf: map[string]int{}}
+		d := &doc{rec: r, hash: p.hashes[i], tf: map[string]int{}}
 		for _, t := range documentTerms(r) {
 			d.tf[t]++
 			d.length++
 		}
-		if vecs != nil {
-			d.vec = normalise(vecs[i])
+		if p.vecs != nil {
+			d.vec = normalise(p.vecs[i])
+			ix.dim = len(d.vec)
 		}
 		ix.docs[r.Key] = d
 		ix.totalLen += d.length
@@ -145,18 +189,26 @@ func (ix *Index) Upsert(ctx context.Context, recs ...registry.Record) (int, erro
 			ix.postings[t][r.Key] = n
 		}
 	}
-	return len(changed), nil
 }
 
 // Delete removes records and every posting and vector derived from them.
 func (ix *Index) Delete(keys ...string) int {
+	ix.wmu.Lock()
+	defer ix.wmu.Unlock()
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
+	return ix.removeAll(keys)
+}
+
+func (ix *Index) removeAll(keys []string) int {
 	n := 0
 	for _, k := range keys {
 		if ix.remove(k) {
 			n++
 		}
+	}
+	if len(ix.docs) == 0 {
+		ix.dim = 0
 	}
 	return n
 }
@@ -184,7 +236,14 @@ type Diff struct {
 
 // Reconcile makes the index hold exactly recs: new keys are added, keys whose
 // content hash changed are replaced, and keys absent from recs are deleted.
+//
+// Writes are serialised, and the deletions and upserts are applied under one
+// lock, so concurrent Reconcile calls behave as if run one after the other and
+// a search sees the index before or after a reconcile, never in between. On an
+// embedding error nothing is changed.
 func (ix *Index) Reconcile(ctx context.Context, recs []registry.Record) (Diff, error) {
+	ix.wmu.Lock()
+	defer ix.wmu.Unlock()
 	var diff Diff
 	want := map[string]bool{}
 	ix.mu.RLock()
@@ -207,10 +266,14 @@ func (ix *Index) Reconcile(ctx context.Context, recs []registry.Record) (Diff, e
 	}
 	ix.mu.RUnlock()
 	sort.Strings(diff.Deleted)
-	ix.Delete(diff.Deleted...)
-	if _, err := ix.Upsert(ctx, recs...); err != nil {
+	p, err := ix.prepare(ctx, recs)
+	if err != nil {
 		return diff, err
 	}
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	ix.removeAll(diff.Deleted)
+	ix.apply(p)
 	return diff, nil
 }
 

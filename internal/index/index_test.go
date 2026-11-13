@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Shengboj0324/lfx-meshery-registry-retrieval/internal/embed"
 	"github.com/Shengboj0324/lfx-meshery-registry-retrieval/internal/registry"
@@ -320,5 +321,84 @@ func TestModelRecordsAreOptIn(t *testing.T) {
 	}
 	if count(Filter{}) != 1 || count(Filter{IncludeModels: true}) != 2 || count(Filter{Type: registry.Model}) != 1 {
 		t.Errorf("default %d, includeModels %d, type=model %d", count(Filter{}), count(Filter{IncludeModels: true}), count(Filter{Type: registry.Model}))
+	}
+}
+
+// gatedEmbedder blocks each EmbedDocuments call until released, and reports entry.
+type gatedEmbedder struct {
+	entered, release chan struct{}
+	dims             []int // vector length per call; the last one repeats
+	calls            int
+}
+
+func (g *gatedEmbedder) ID() string { return "gated" }
+
+func (g *gatedEmbedder) EmbedDocuments(_ context.Context, texts []string) ([][]float32, error) {
+	if g.entered != nil {
+		g.entered <- struct{}{}
+		<-g.release
+	}
+	dim := 1
+	if len(g.dims) > 0 {
+		dim = g.dims[min(g.calls, len(g.dims)-1)]
+	}
+	g.calls++
+	out := make([][]float32, len(texts))
+	for i := range out {
+		out[i] = make([]float32, dim)
+		out[i][0] = 1
+	}
+	return out, nil
+}
+
+func (g *gatedEmbedder) EmbedQuery(context.Context, string) ([]float32, error) {
+	return []float32{1, 1}, nil
+}
+
+func TestConcurrentReconcilesAreSerialised(t *testing.T) {
+	g := &gatedEmbedder{entered: make(chan struct{}), release: make(chan struct{})}
+	ix := New(g)
+	done := make(chan error, 2)
+	for _, k := range []string{"a", "b"} {
+		go func() {
+			_, err := ix.Reconcile(ctx, []registry.Record{{Key: k, Type: registry.Component, Text: k}})
+			done <- err
+		}()
+	}
+	for i := 0; i < 2; i++ {
+		select {
+		case <-g.entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("reconcile did not reach embedding")
+		}
+		// While one reconcile embeds, the other must wait for it.
+		select {
+		case <-g.entered:
+			t.Fatal("two reconciles embedded at once")
+		case <-time.After(50 * time.Millisecond):
+		}
+		g.release <- struct{}{}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ix.Len() != 1 {
+		t.Fatalf("index holds %d records; each reconcile asked for exactly one", ix.Len())
+	}
+}
+
+func TestMismatchedVectorDimensionsAreErrors(t *testing.T) {
+	ix := New(&gatedEmbedder{dims: []int{1, 3}})
+	if _, err := ix.Upsert(ctx, registry.Record{Key: "a", Type: registry.Component, Text: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ix.Search(ctx, "x", Dense, Filter{}, 10); err == nil {
+		t.Error("a 2-dimensional query against 1-dimensional vectors must be an error")
+	}
+	if _, err := ix.Upsert(ctx, registry.Record{Key: "b", Type: registry.Component, Text: "y"}); err == nil {
+		t.Error("a 3-dimensional document vector in a 1-dimensional index must be an error")
+	}
+	if ix.Len() != 1 {
+		t.Errorf("a rejected upsert changed the index: %d records", ix.Len())
 	}
 }

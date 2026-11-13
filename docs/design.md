@@ -90,7 +90,7 @@ $$
 
 ## 4. Context under a budget
 
-`internal/packer` assembles context for an intent within a budget of $B$ estimated tokens. A text counts as $\lceil\text{chars}/4\rceil + 8$ tokens; whether Meshery should use a model tokenizer instead is the open question of meshery/meshery#19645.
+`internal/packer` assembles context for an intent within a budget of $B$ estimated tokens. A text counts as $\lceil\text{bytes}/4\rceil + 8$ tokens; whether Meshery should use a model tokenizer instead is the open question of meshery/meshery#19645.
 
 ```mermaid
 flowchart TD
@@ -105,7 +105,7 @@ flowchart TD
   R --> G
 ```
 
-- **Relationships come only from the registry,** never from similarity. A relationship is added once its allow selectors name at least two packed components by model and kind, with at least one on each side, and only if the request's type, model and model-version filters admit it. Endpoint identity is all that is matched; the selectors' match conditions are left to the policy engine. It is packed ahead of weaker records: in the example, the registered `Deployment → HorizontalPodAutoscaler` relationship follows HPA and Deployment directly ([results/context-example.json](../results/context-example.json)).
+- **Relationships come only from the registry,** never from similarity. A relationship is added once its allow selectors name at least two packed components by model and kind, with at least one on each side, and only if the request's type, model and model-version filters admit it. Endpoint identity is all that is matched; the selectors' match conditions are left to the policy engine. It is packed ahead of weaker records: in the example, the registered `Deployment → HorizontalPodAutoscaler` relationship follows HPA and Deployment directly ([results/context-example.json](../results/context-example.json)). A relationship that ranks above its endpoints is packed as a search hit and is not added again when they arrive.
 - **Budget accounting.** Each entry's cost is the estimate applied to the entry as serialized: key, form, score and text. Other response fields (filters, dropped keys) are not counted, and the estimate is not a model tokenizer, so `tokensUsed ≤ B` holds for the estimate only.
 - **The output** reports `tokensUsed ≤ B`, `truncated`, the dropped keys, and `validity: "not-validated"` with `validateWith: POST /api/registry/relationships/evaluate`. Retrieval selects candidates; Meshery's policy engine decides whether a design is valid.
 
@@ -117,13 +117,17 @@ $$
 h=\text{sha256}(\text{projection} \Vert \text{embedder ID} \Vert \text{JSON}(\text{record})),
 $$
 
-covering every field of the record, so a change that only affects one search path (such as a display name, which only substring search reads) still replaces the record.
+covering every field of the parsed `Record` (not every field of the original Meshery JSON definition), so a change that only affects one search path (such as a display name, which only substring search reads) still replaces the record.
 
 | Operation | Effect |
 |---|---|
 | `Upsert(r)` | no-op if $h$ is unchanged, so the record is not re-embedded; otherwise removes the old postings (updating $N$, $n_q$ and avgdl) and the old vector, then inserts the new ones |
 | `Delete(key)` | removes postings, vector and record |
 | `Reconcile(records)` | adds new keys, upserts changed ones, deletes keys no longer present; returns the diff |
+
+**Concurrency.** Writes are serialised: `Upsert`, `Delete` and `Reconcile` hold a write mutex for their whole duration, including embedding. The data lock is held for writing only while the embedded change is applied, so searches continue during embedding and see the index before or after a write. A `Reconcile` applies its deletions and upserts under one lock, and on an embedding error changes nothing.
+
+**Vector dimensions.** Every indexed vector has the dimension of the first one. A document vector of another dimension rejects the whole write, and a query vector of another dimension is an error.
 
 **How these are tested:**
 
@@ -132,6 +136,8 @@ covering every field of the record, so a change that only affects one search pat
 | `TestIncrementalEqualsRebuild` | 50 random sequences of 40 upserts and deletes score every query the same as a fresh build of the final records, to within $10^{-9}$, for BM25, dense and hybrid |
 | `TestReconcileDropsStaleVersions` | index Kubernetes v1.36.1, then reconcile to v1.37.1. ClusterTrustBundle, DeviceTaintRule, PodCertificateRequest, PodGroup, StorageVersionMigration and Workload changed apiVersion; afterwards BM25, dense and hybrid return only the new version. Removing cert-manager leaves no trace of it. |
 | `TestUpsertSkipsUnchangedRecords` | unchanged records are not re-embedded; changed text no longer matches its old terms |
+| `TestConcurrentReconcilesAreSerialised` | two reconciles, each to a different one-record snapshot, never embed at the same time, and the index ends with one record |
+| `TestMismatchedVectorDimensionsAreErrors` | a query or document vector of the wrong dimension is an error, and a rejected write leaves the index unchanged |
 
 ## 6. How it would fit into Meshery
 
