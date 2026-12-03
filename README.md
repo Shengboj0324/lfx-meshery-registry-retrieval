@@ -97,6 +97,12 @@ Re-embed with a live Ollama, here the official Docker image:
 docker run -d -p 11434:11434 ollama/ollama:0.11.4 && docker exec <container> ollama pull all-minilm
 ```
 
+Search with a hosted embedding model through any OpenAI-compatible `/embeddings` endpoint. The key is read from `EMBEDDING_API_KEY` and never logged:
+
+```bash
+EMBEDDING_API_KEY=... go run ./cmd/registry-search search -backend openai -embed-url https://api.openai.com/v1 -embedder text-embedding-3-small -q "autoscale pods on CPU"
+```
+
 ## Open questions for maintainers
 
 - **Where the index lives.** In-process, SQLite (next to the registry tables), or pgvector? And should records be keyed by the natural key, as here, or by the database UUID?
@@ -111,7 +117,7 @@ docker run -d -p 11434:11434 ollama/ollama:0.11.4 && docker exec <container> oll
 - **Estimated tokens.** Token counts are $\lceil\text{bytes}/4\rceil + 8$ per serialized entry, not a model tokenizer. The budget holds for this estimate. It is not a guarantee under a model's tokenizer, nor for the response's other fields.
 - **Relationship matching by endpoint identity.** A relationship is attached when its selectors name two packed components by model and kind. Its match conditions are not evaluated against those records; that, like design validity, is the policy engine's job.
 - **Not integrated.** The index has upsert, delete and reconcile, but no Meshery registration event drives them. There is no AI Adapter, MCP, UI or mesheryctl consumer. No generation experiment shows that this context improves generated designs.
-- **One embedding backend.** The `Embedder` interface is pluggable, but the only implementation is the Ollama client; no hosted provider is implemented.
+- **Hosted backend not evaluated.** Besides Ollama, `-backend openai` calls any OpenAI-compatible `/embeddings` endpoint, hosted or local. It is tested against a stub server only; every quality number above comes from the two Ollama models.
 - **Demo server.** `serve` indexes once at startup and has no update endpoint, authentication or rate limiting. A failed response write ends that request only.
 - **Not integrated or proposed.** This is a standalone module, not wired into Meshery's server, and nothing has been posted upstream yet.
 
@@ -120,7 +126,7 @@ docker run -d -p 11434:11434 ollama/ollama:0.11.4 && docker exec <container> oll
 ```
 internal/registry/   read model directories → records with stable keys and projection text
 internal/index/      BM25, dense, hybrid, filters, explanations; upsert/delete/reconcile
-internal/embed/      Ollama client, hashing test embedder, vector cache
+internal/embed/      Ollama and OpenAI-compatible clients, hashing test embedder, vector cache
 internal/packer/     context under a token budget
 internal/eval/       graded queries, Recall/MRR/nDCG, bootstrap, error taxonomy
 cmd/registry-search/ CLI and HTTP service

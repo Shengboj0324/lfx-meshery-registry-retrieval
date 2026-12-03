@@ -1,5 +1,6 @@
-// Package embed provides embedders for dense retrieval: an Ollama client, a
-// deterministic hashing embedder for tests, and a file cache in front of either.
+// Package embed provides embedders for dense retrieval: Ollama and
+// OpenAI-compatible (hosted or local) clients, a deterministic hashing
+// embedder for tests, and a file cache in front of any of them.
 package embed
 
 import (

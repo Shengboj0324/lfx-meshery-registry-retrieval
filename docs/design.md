@@ -73,7 +73,8 @@ $$
 **Dense.** Each record's text is embedded and L2-normalised, and scored as $\cos(\mathbf q, \mathbf d) = \mathbf q \cdot \mathbf d$ by exact search over about 300 vectors.
 
 - **Models.** Two Ollama models are evaluated: `all-minilm` (384 dimensions) and `nomic-embed-text` (768 dimensions, with its `search_document:` and `search_query:` prefixes).
-- **Cached vectors.** The vectors are cached in `eval/embeddings`, keyed by $\text{sha256}(\text{embedder ID} \Vert \text{role} \Vert \text{text})$, so the evaluation is reproducible without the model. The embedder ID includes the model digest.
+- **Backends.** An `Embedder` turns texts into vectors and names itself with an ID. Two implement it. `Ollama` calls a local server's `/api/embed`; its ID includes the model digest. `OpenAI` calls any OpenAI-compatible `POST /embeddings`, the shape hosted services and local servers such as vLLM share. Its ID is the host, the model, an optional weights label (`-embed-revision`) and any requested dimension, since a hosted model's name need not change when its weights do. It sends the key from `EMBEDDING_API_KEY` as a bearer token, orders results by their `index`, and retries HTTP 429 and 5xx up to 3 times, honouring `Retry-After` up to 60 s.
+- **Cached vectors.** The vectors are cached in `eval/embeddings`, keyed by $\text{sha256}(\text{embedder ID} \Vert \text{role} \Vert \text{text})$, so the evaluation is reproducible without the model. The embedder ID identifies the weights, so vectors from other weights are never reused.
 
 **Hybrid.** Reciprocal rank fusion of the BM25 and dense rankings:
 

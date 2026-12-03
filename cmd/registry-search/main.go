@@ -5,8 +5,14 @@
 //	registry-search context -q "expose a deployment" -budget 800
 //	registry-search serve   -addr :8080     # GET /search?q=&method=&model=&type=&apiVersion=&includeModels=&k=, POST /context
 //
-// Dense and hybrid search use an Ollama embedding model through the vector
-// cache in eval/embeddings (-embedder all-minilm); -embedder none gives BM25 only.
+// Dense and hybrid search use an embedding model through the vector cache in
+// eval/embeddings: a local Ollama model (-embedder all-minilm, the default
+// backend), or any OpenAI-compatible endpoint, hosted or local:
+//
+//	EMBEDDING_API_KEY=... registry-search search -backend openai \
+//	    -embed-url https://api.openai.com/v1 -embedder text-embedding-3-small -q "..."
+//
+// -embedder none gives BM25 only.
 package main
 
 import (
@@ -19,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/Shengboj0324/lfx-meshery-registry-retrieval/internal/embed"
 	"github.com/Shengboj0324/lfx-meshery-registry-retrieval/internal/index"
@@ -35,8 +42,13 @@ func main() {
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	root := fs.String("corpus-root", ".upstream/meshery", "meshery checkout with models/")
 	corpus := fs.String("corpus", "corpus.txt", "model@version list")
-	embedder := fs.String("embedder", "all-minilm", "Ollama model (cached in eval/embeddings), or none")
-	ollama := fs.String("ollama", "http://localhost:11434", "Ollama URL")
+	embedder := fs.String("embedder", "all-minilm", "embedding model (vectors cached in eval/embeddings), or none")
+	var eo embedOptions
+	fs.StringVar(&eo.backend, "backend", "ollama", "embedding backend: ollama | openai (any OpenAI-compatible /embeddings endpoint)")
+	fs.StringVar(&eo.ollama, "ollama", "http://localhost:11434", "Ollama URL")
+	fs.StringVar(&eo.url, "embed-url", "https://api.openai.com/v1", "base URL of the OpenAI-compatible endpoint; the key is read from EMBEDDING_API_KEY")
+	fs.StringVar(&eo.revision, "embed-revision", "", "label for the hosted model's weights, part of the cache identity")
+	fs.IntVar(&eo.dimensions, "embed-dimensions", 0, "ask the hosted model for vectors of this length (0: its default)")
 	q := fs.String("q", "", "query or intent")
 	method := fs.String("method", "hybrid", "substring | bm25 | dense | hybrid")
 	k := fs.Int("k", 10, "results")
@@ -56,7 +68,7 @@ func main() {
 	check(err)
 	recs, err := registry.LoadCorpus(*root, list)
 	check(err)
-	ix := index.New(newEmbedder(ctx, *embedder, *ollama))
+	ix := index.New(newEmbedder(ctx, *embedder, eo))
 	_, err = ix.Upsert(ctx, recs...)
 	check(err)
 
@@ -114,19 +126,36 @@ func main() {
 	}
 }
 
-// newEmbedder returns the cached Ollama embedder, falling back to the cache
-// alone when Ollama is not reachable (queries outside the cache then fail).
-func newEmbedder(ctx context.Context, model, url string) index.Embedder {
+type embedOptions struct {
+	backend, ollama, url, revision string
+	dimensions                     int
+}
+
+// newEmbedder returns the chosen embedder behind the vector cache. For Ollama
+// it falls back to the cache alone when Ollama is not reachable (queries
+// outside the cache then fail).
+func newEmbedder(ctx context.Context, model string, o embedOptions) index.Embedder {
 	if model == "none" {
 		return nil
 	}
-	path := filepath.Join("eval", "embeddings", model+".json.gz")
-	if digest, err := embed.OllamaDigest(ctx, url, model); err == nil {
-		o := &embed.Ollama{URL: url, Model: model, Digest: digest}
+	path := filepath.Join("eval", "embeddings", strings.ReplaceAll(model, "/", "_")+".json.gz")
+	switch o.backend {
+	case "openai":
+		e := &embed.OpenAI{URL: strings.TrimSuffix(o.url, "/"), Model: model, APIKey: os.Getenv("EMBEDDING_API_KEY"),
+			Revision: o.revision, Dimensions: o.dimensions}
+		c, err := embed.NewCached(e, e.ID(), path)
+		check(err)
+		return c
+	case "ollama":
+	default:
+		log.Fatalf("unknown -backend %q (ollama | openai)", o.backend)
+	}
+	if digest, err := embed.OllamaDigest(ctx, o.ollama, model); err == nil {
+		e := &embed.Ollama{URL: o.ollama, Model: model, Digest: digest}
 		if model == "nomic-embed-text" {
-			o.DocPrefix, o.QueryPrefix = "search_document: ", "search_query: "
+			e.DocPrefix, e.QueryPrefix = "search_document: ", "search_query: "
 		}
-		c, err := embed.NewCached(o, o.ID(), path)
+		c, err := embed.NewCached(e, e.ID(), path)
 		check(err)
 		return c
 	}
